@@ -14,7 +14,17 @@ RUN rustup target add $(cat /rust_target.txt)
 COPY ./frontendengine /frontendengine
 
 RUN cargo build --release --target $(cat /rust_target.txt)
-RUN cp target/$(cat /rust_target.txt)/release/libfrontendengine.a libfrontendengine.a
+
+# cgo rejects LLVM bitcode embedded in Rust's prebuilt standard library.
+# Remove only the LLVM metadata, preserving the native code and symbols.
+RUN set -eu; \
+    case "$TARGETPLATFORM" in \
+      linux/amd64) objcopy=objcopy ;; \
+      linux/arm64) objcopy=aarch64-linux-gnu-objcopy ;; \
+      *) exit 1 ;; \
+    esac; \
+    "$objcopy" --remove-section=.llvmbc --remove-section=.llvmcmd \
+      "target/$(cat /rust_target.txt)/release/libfrontendengine.a" libfrontendengine.a
 
 # ----------------------------------------------------------------
 
