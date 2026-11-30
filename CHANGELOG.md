@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.5](https://github.com/Iandenh/overleash/compare/v1.1.4...v1.1.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* **docker:** strip LLVM bitcode from the Rust archive ([859c509](https://github.com/Iandenh/overleash/commit/859c509e9b1f4dec7951c82825c1b072307f0890))
+* **docker:** strip LLVM bitcode from the Rust archive ([d14f884](https://github.com/Iandenh/overleash/commit/d14f884433be1b9a5405c22f1e5e702fcdc15d74))
+
 ## [1.1.4](https://github.com/Iandenh/overleash/compare/v1.1.3...v1.1.4) (2026-10-28)
 
 
