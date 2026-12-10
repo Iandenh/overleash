@@ -28,19 +28,32 @@ func (c *Server) registerDashboardApi(s *http.ServeMux) {
 			return
 		}
 
-		request.Body = http.MaxBytesReader(w, request.Body, maxBodySize)
-
-		decoder := json.NewDecoder(request.Body)
-		decoder.DisallowUnknownFields()
-
-		var constrain overleash.Constraint
-		err := decoder.Decode(&constrain)
-		if err != nil {
-			http.Error(w, "Error parsing json", http.StatusBadRequest)
+		constrain, ok := decodeConstraint(w, request)
+		if !ok {
 			return
 		}
 
 		c.Overleash.AddOverrideConstraint(key, enabled == "true", constrain)
+
+		templ.Handler(feature(flag, c.Overleash, false)).ServeHTTP(w, request)
+	})
+
+	// Removing a rule that is already gone succeeds, so test teardown can repeat it.
+	s.HandleFunc("DELETE /override/constrain/{key}", func(w http.ResponseWriter, request *http.Request) {
+		key := request.PathValue("key")
+		flag := c.Overleash.ActiveFeatureEnvironment().Snapshot().Get(key)
+
+		if !flag.Exists() {
+			http.Error(w, "Feature not found", http.StatusNotFound)
+			return
+		}
+
+		constrain, ok := decodeConstraint(w, request)
+		if !ok {
+			return
+		}
+
+		c.Overleash.DeleteOverrideConstraint(key, constrain)
 
 		templ.Handler(feature(flag, c.Overleash, false)).ServeHTTP(w, request)
 	})
@@ -156,4 +169,19 @@ func (c *Server) registerDashboardApi(s *http.ServeMux) {
 	s.HandleFunc("GET /dashboard/lastSync", func(w http.ResponseWriter, request *http.Request) {
 		templ.Handler(lastSync(c.Overleash.LastSync())).ServeHTTP(w, request)
 	})
+}
+
+func decodeConstraint(w http.ResponseWriter, request *http.Request) (overleash.Constraint, bool) {
+	request.Body = http.MaxBytesReader(w, request.Body, maxBodySize)
+
+	decoder := json.NewDecoder(request.Body)
+	decoder.DisallowUnknownFields()
+
+	var constrain overleash.Constraint
+	if err := decoder.Decode(&constrain); err != nil {
+		http.Error(w, "Error parsing json", http.StatusBadRequest)
+		return overleash.Constraint{}, false
+	}
+
+	return constrain, true
 }

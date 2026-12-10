@@ -400,14 +400,62 @@ func (o *OverleashContext) AddOverrideConstraint(featureFlag string, enabled boo
 		}
 	}
 
-	o.overrides[featureFlag].Constraints = append(o.overrides[featureFlag].Constraints, OverrideConstraint{
-		Enabled:    enabled,
-		Constraint: cloneConstraint(constraint),
+	override := o.overrides[featureFlag]
+
+	// A constraint holds at most one rule, so repeated requests do not pile up
+	// duplicates and a later request decides whether the rule enables or disables.
+	idx := slices.IndexFunc(override.Constraints, func(existing OverrideConstraint) bool {
+		return existing.Constraint.Equal(constraint)
 	})
+
+	switch {
+	case idx == -1:
+		override.Constraints = append(override.Constraints, OverrideConstraint{
+			Enabled:    enabled,
+			Constraint: cloneConstraint(constraint),
+		})
+	case override.Constraints[idx].Enabled == enabled:
+		return
+	default:
+		override.Constraints[idx].Enabled = enabled
+	}
 
 	o.compileFeatureFiles()
 	o.writeOverrides(o.overrides)
 	o.processOverleashStreaming()
+}
+
+// DeleteOverrideConstraint removes the rules for the given constraint from a
+// constraint override, and the override itself once no rules remain. It reports
+// whether a rule was removed.
+func (o *OverleashContext) DeleteOverrideConstraint(featureFlag string, constraint Constraint) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	override, ok := o.overrides[featureFlag]
+	if !ok || override.IsGlobal {
+		return false
+	}
+
+	remaining := slices.DeleteFunc(slices.Clone(override.Constraints), func(existing OverrideConstraint) bool {
+		return existing.Constraint.Equal(constraint)
+	})
+
+	if len(remaining) == len(override.Constraints) {
+		return false
+	}
+
+	if len(remaining) == 0 {
+		delete(o.overrides, featureFlag)
+	} else {
+		override.Constraints = remaining
+	}
+
+	o.compileFeatureFiles()
+	o.writeOverrides(o.overrides)
+	o.processOverleashStreaming()
+
+	return true
 }
 
 func (o *OverleashContext) DeleteOverride(featureFlag string) {
