@@ -33,7 +33,10 @@ func (c *Server) registerDashboardApi(s *http.ServeMux) {
 			return
 		}
 
-		c.Overleash.AddOverrideConstraint(key, enabled == "true", constrain)
+		if err := c.Overleash.AddOverrideConstraint(key, enabled == "true", constrain); err != nil {
+			http.Error(w, "Failed to save override", http.StatusInternalServerError)
+			return
+		}
 
 		templ.Handler(feature(flag, c.Overleash, false)).ServeHTTP(w, request)
 	})
@@ -41,20 +44,21 @@ func (c *Server) registerDashboardApi(s *http.ServeMux) {
 	// Removing a rule that is already gone succeeds, so test teardown can repeat it.
 	s.HandleFunc("DELETE /override/constrain/{key}", func(w http.ResponseWriter, request *http.Request) {
 		key := request.PathValue("key")
-		flag := c.Overleash.ActiveFeatureEnvironment().Snapshot().Get(key)
-
-		if !flag.Exists() {
-			http.Error(w, "Feature not found", http.StatusNotFound)
-			return
-		}
-
 		constrain, ok := decodeConstraint(w, request)
 		if !ok {
 			return
 		}
 
-		c.Overleash.DeleteOverrideConstraint(key, constrain)
+		if _, err := c.Overleash.DeleteOverrideConstraint(key, constrain); err != nil {
+			http.Error(w, "Failed to save override", http.StatusInternalServerError)
+			return
+		}
 
+		flag := c.Overleash.ActiveFeatureEnvironment().Snapshot().Get(key)
+		if !flag.Exists() {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		templ.Handler(feature(flag, c.Overleash, false)).ServeHTTP(w, request)
 	})
 

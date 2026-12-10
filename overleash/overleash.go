@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -387,54 +388,49 @@ func (o *OverleashContext) AddOverride(featureFlag string, enabled bool) {
 	o.processOverleashStreaming()
 }
 
-func (o *OverleashContext) AddOverrideConstraint(featureFlag string, enabled bool, constraint Constraint) {
+func (o *OverleashContext) AddOverrideConstraint(featureFlag string, enabled bool, constraint Constraint) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	if o.overrides[featureFlag] == nil || o.overrides[featureFlag].IsGlobal {
-		o.overrides[featureFlag] = &Override{
-			FeatureFlag: featureFlag,
-			Enabled:     true,
-			IsGlobal:    false,
-			Constraints: make([]OverrideConstraint, 0),
-		}
+	next := Override{FeatureFlag: featureFlag, Enabled: true}
+	if override := o.overrides[featureFlag]; override != nil && !override.IsGlobal {
+		next = *override
 	}
 
-	override := o.overrides[featureFlag]
-
-	// A constraint holds at most one rule, so repeated requests do not pile up
-	// duplicates and a later request decides whether the rule enables or disables.
-	idx := slices.IndexFunc(override.Constraints, func(existing OverrideConstraint) bool {
+	matches := func(existing OverrideConstraint) bool {
 		return existing.Constraint.Equal(constraint)
-	})
+	}
+	idx := slices.IndexFunc(next.Constraints, matches)
+	if idx >= 0 && next.Constraints[idx].Enabled == enabled && !slices.ContainsFunc(next.Constraints[idx+1:], matches) {
+		return nil
+	}
 
-	switch {
-	case idx == -1:
-		override.Constraints = append(override.Constraints, OverrideConstraint{
+	next.Constraints = slices.Clone(next.Constraints)
+	if idx == -1 {
+		next.Constraints = append(next.Constraints, OverrideConstraint{
 			Enabled:    enabled,
 			Constraint: cloneConstraint(constraint),
 		})
-	case override.Constraints[idx].Enabled == enabled:
-		return
-	default:
-		override.Constraints[idx].Enabled = enabled
+	} else {
+		next.Constraints[idx].Enabled = enabled
+		// Older versions could persist multiple rules for the same constraint.
+		tail := slices.DeleteFunc(next.Constraints[idx+1:], matches)
+		next.Constraints = next.Constraints[:idx+1+len(tail)]
 	}
 
-	o.compileFeatureFiles()
-	o.writeOverrides(o.overrides)
-	o.processOverleashStreaming()
+	return o.persistConstraintOverrideLocked(featureFlag, &next)
 }
 
 // DeleteOverrideConstraint removes the rules for the given constraint from a
 // constraint override, and the override itself once no rules remain. It reports
 // whether a rule was removed.
-func (o *OverleashContext) DeleteOverrideConstraint(featureFlag string, constraint Constraint) bool {
+func (o *OverleashContext) DeleteOverrideConstraint(featureFlag string, constraint Constraint) (bool, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	override, ok := o.overrides[featureFlag]
-	if !ok || override.IsGlobal {
-		return false
+	override := o.overrides[featureFlag]
+	if override == nil || override.IsGlobal {
+		return false, nil
 	}
 
 	remaining := slices.DeleteFunc(slices.Clone(override.Constraints), func(existing OverrideConstraint) bool {
@@ -442,20 +438,39 @@ func (o *OverleashContext) DeleteOverrideConstraint(featureFlag string, constrai
 	})
 
 	if len(remaining) == len(override.Constraints) {
-		return false
+		return false, nil
 	}
 
-	if len(remaining) == 0 {
-		delete(o.overrides, featureFlag)
+	var next *Override
+	if len(remaining) > 0 {
+		updated := *override
+		updated.Constraints = remaining
+		next = &updated
+	}
+
+	if err := o.persistConstraintOverrideLocked(featureFlag, next); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// persistConstraintOverrideLocked saves the proposed change before publishing
+// it locally, so a failed write leaves the original rule available for retry.
+// A nil override removes the flag's entry. The caller must hold o.mu.
+func (o *OverleashContext) persistConstraintOverrideLocked(featureFlag string, override *Override) error {
+	next := maps.Clone(o.overrides)
+	if override == nil {
+		delete(next, featureFlag)
 	} else {
-		override.Constraints = remaining
+		next[featureFlag] = override
 	}
-
+	if err := o.writeOverrides(next); err != nil {
+		return err
+	}
+	o.overrides = next
 	o.compileFeatureFiles()
-	o.writeOverrides(o.overrides)
 	o.processOverleashStreaming()
-
-	return true
+	return nil
 }
 
 func (o *OverleashContext) DeleteOverride(featureFlag string) {
