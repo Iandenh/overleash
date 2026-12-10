@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -33,12 +34,31 @@ func (c *Server) registerDashboardApi(s *http.ServeMux) {
 			return
 		}
 
-		if err := c.Overleash.AddOverrideConstraint(key, enabled == "true", constrain); err != nil {
-			http.Error(w, "Failed to save override", http.StatusInternalServerError)
+		c.saveConstraintOverride(w, request, flag, enabled == "true", constrain)
+	})
+
+	s.HandleFunc("PUT /override/constrain/{key}", func(w http.ResponseWriter, request *http.Request) {
+		flag := c.Overleash.ActiveFeatureEnvironment().Snapshot().Get(request.PathValue("key"))
+		if !flag.Exists() {
+			http.Error(w, "Feature not found", http.StatusNotFound)
 			return
 		}
 
-		templ.Handler(feature(flag, c.Overleash, false)).ServeHTTP(w, request)
+		var body struct {
+			Enabled    *bool                 `json:"enabled"`
+			Constraint *overleash.Constraint `json:"constraint"`
+		}
+		decoder := constraintDecoder(w, request)
+		if err := decoder.Decode(&body); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
+			http.Error(w, "Error parsing json", http.StatusBadRequest)
+			return
+		}
+		if body.Enabled == nil || body.Constraint == nil {
+			http.Error(w, "enabled and constraint are required", http.StatusBadRequest)
+			return
+		}
+
+		c.saveConstraintOverride(w, request, flag, *body.Enabled, *body.Constraint)
 	})
 
 	// Removing a rule that is already gone succeeds, so test teardown can repeat it.
@@ -175,14 +195,23 @@ func (c *Server) registerDashboardApi(s *http.ServeMux) {
 	})
 }
 
-func decodeConstraint(w http.ResponseWriter, request *http.Request) (overleash.Constraint, bool) {
-	request.Body = http.MaxBytesReader(w, request.Body, maxBodySize)
+func (c *Server) saveConstraintOverride(w http.ResponseWriter, request *http.Request, flag overleash.FeatureView, enabled bool, constraint overleash.Constraint) {
+	if err := c.Overleash.AddOverrideConstraint(flag.Name(), enabled, constraint); err != nil {
+		http.Error(w, "Failed to save override", http.StatusInternalServerError)
+		return
+	}
+	templ.Handler(feature(flag, c.Overleash, false)).ServeHTTP(w, request)
+}
 
-	decoder := json.NewDecoder(request.Body)
+func constraintDecoder(w http.ResponseWriter, request *http.Request) *json.Decoder {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, request.Body, maxBodySize))
 	decoder.DisallowUnknownFields()
+	return decoder
+}
 
+func decodeConstraint(w http.ResponseWriter, request *http.Request) (overleash.Constraint, bool) {
 	var constrain overleash.Constraint
-	if err := decoder.Decode(&constrain); err != nil {
+	if err := constraintDecoder(w, request).Decode(&constrain); err != nil {
 		http.Error(w, "Error parsing json", http.StatusBadRequest)
 		return overleash.Constraint{}, false
 	}

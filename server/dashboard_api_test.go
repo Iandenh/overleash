@@ -56,6 +56,65 @@ func TestOverrideConstraintEndpointsAddAndRemoveOneAccountRule(t *testing.T) {
 	}
 }
 
+func TestPutOverrideConstraintCreatesAndUpdatesOneRule(t *testing.T) {
+	o := newFeatureContext(1)
+	mux := http.NewServeMux()
+	New(o, t.Context()).registerDashboardApi(mux)
+
+	for _, body := range []string{
+		`{"enabled":true,"constraint":{"contextName":"accountId","operator":"IN","values":["1"]}}`,
+		`{"enabled":true,"constraint":{"contextName":"accountId","operator":"IN","values":["2"]}}`,
+		`{"enabled":false,"constraint":{"contextName":"accountId","operator":"IN","values":["1"]}}`,
+		`{"enabled":false,"constraint":{"contextName":"accountId","operator":"IN","values":["1"]}}`,
+	} {
+		recorder := httptest.NewRecorder()
+		mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodPut, "/override/constrain/feature-0000", strings.NewReader(body)))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("PUT returned %d for %s", recorder.Code, body)
+		}
+	}
+
+	override := o.GetOverride("feature-0000")
+	if override == nil {
+		t.Fatal("PUT did not create an override")
+	}
+	rules := override.Constraints
+	if len(rules) != 2 || rules[0].Enabled || !rules[1].Enabled ||
+		len(rules[0].Constraint.Values) != 1 || rules[0].Constraint.Values[0] != "1" ||
+		len(rules[1].Constraint.Values) != 1 || rules[1].Constraint.Values[0] != "2" {
+		t.Fatalf("expected a disabled rule for account 1 and an enabled rule for account 2, got %+v", rules)
+	}
+}
+
+func TestPutOverrideConstraintRejectsInvalidRequests(t *testing.T) {
+	o := newFeatureContext(1)
+	mux := http.NewServeMux()
+	New(o, t.Context()).registerDashboardApi(mux)
+
+	const valid = `{"enabled":false,"constraint":{"contextName":"accountId","operator":"IN","values":["1"]}}`
+	for _, tt := range []struct {
+		name, key, body string
+		status          int
+	}{
+		{"missing flag", "missing", valid, http.StatusNotFound},
+		{"missing enabled", "feature-0000", `{"constraint":{"contextName":"accountId","operator":"IN","values":["1"]}}`, http.StatusBadRequest},
+		{"missing constraint", "feature-0000", `{"enabled":false}`, http.StatusBadRequest},
+		{"unknown field", "feature-0000", `{"enabled":true,"constraint":{"unknown":true}}`, http.StatusBadRequest},
+		{"trailing JSON", "feature-0000", valid + `{}`, http.StatusBadRequest},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodPut, "/override/constrain/"+tt.key, strings.NewReader(tt.body)))
+			if recorder.Code != tt.status {
+				t.Errorf("PUT returned %d, want %d", recorder.Code, tt.status)
+			}
+		})
+	}
+	if o.GetOverride("feature-0000") != nil || o.GetOverride("missing") != nil {
+		t.Error("invalid PUT requests must not create overrides")
+	}
+}
+
 func TestDeleteOverrideConstraintAfterFlagDisappears(t *testing.T) {
 	o := newFeatureContext(1)
 	mux := http.NewServeMux()
