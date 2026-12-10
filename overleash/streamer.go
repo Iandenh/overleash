@@ -359,6 +359,13 @@ func (f Feature) Equal(other Feature) bool {
 	return true
 }
 
+func stringPtrEqual(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 func timePtrEqual(a, b *time.Time) bool {
 	if a == nil && b == nil {
 		return true
@@ -390,7 +397,7 @@ func (s Segment) Equal(other Segment) bool {
 func (c Constraint) Equal(other Constraint) bool {
 	if c.ContextName != other.ContextName ||
 		c.Operator != other.Operator ||
-		c.Value != other.Value ||
+		!stringPtrEqual(c.Value, other.Value) ||
 		c.CaseInsensitive != other.CaseInsensitive ||
 		c.Inverted != other.Inverted {
 		return false
