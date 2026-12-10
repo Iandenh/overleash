@@ -76,7 +76,10 @@ func (r *RedisStore) Write(key string, data []byte) error {
 	}
 
 	b, _ := json.Marshal(msg)
-	return r.client.Publish(ctx, r.pubsubCh, b).Err()
+	if err := r.client.Publish(ctx, r.pubsubCh, b).Err(); err != nil {
+		return &PublishError{Err: err}
+	}
+	return nil
 }
 
 func (r *RedisStore) Broadcast(key string, data []byte) error {

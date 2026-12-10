@@ -13,6 +13,20 @@ type Store interface {
 	Write(key string, data []byte) (writeErr error)
 }
 
+// PublishError reports that a write was stored but other instances were not
+// notified of it. Callers should treat the data as saved.
+type PublishError struct {
+	Err error
+}
+
+func (e *PublishError) Error() string {
+	return "stored, but failed to notify other instances: " + e.Err.Error()
+}
+
+func (e *PublishError) Unwrap() error {
+	return e.Err
+}
+
 type EventStore interface {
 	Store
 	Subscribe(ctx context.Context, handler func(key string, data []byte)) error
