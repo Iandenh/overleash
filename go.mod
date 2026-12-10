@@ -9,7 +9,7 @@ require (
 	github.com/charmbracelet/log v1.0.1
 	github.com/google/go-cmp v0.7.0
 	github.com/google/uuid v1.6.0
-	github.com/launchdarkly/eventsource v1.14.2
+	github.com/launchdarkly/eventsource v1.14.3
 	github.com/medama-io/go-useragent v1.2.5
 	github.com/prometheus/client_golang v1.25.0
 	github.com/redis/go-redis/v9 v9.24.1
