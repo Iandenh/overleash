@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -373,19 +374,15 @@ func (o *OverleashContext) SetFeatureFileIdx(idx int) error {
 	return nil
 }
 
-func (o *OverleashContext) AddOverride(featureFlag string, enabled bool) {
+func (o *OverleashContext) AddOverride(featureFlag string, enabled bool) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	o.overrides[featureFlag] = &Override{
+	return o.persistOverrideLocked(featureFlag, &Override{
 		FeatureFlag: featureFlag,
 		Enabled:     enabled,
 		IsGlobal:    true,
-	}
-
-	o.compileFeatureFiles()
-	o.writeOverrides(o.overrides)
-	o.processOverleashStreaming()
+	})
 }
 
 func (o *OverleashContext) AddOverrideConstraint(featureFlag string, enabled bool, constraint Constraint) error {
@@ -398,7 +395,7 @@ func (o *OverleashContext) AddOverrideConstraint(featureFlag string, enabled boo
 	}
 
 	matches := func(existing OverrideConstraint) bool {
-		return existing.Constraint.Equal(constraint)
+		return sameOverrideConstraint(existing.Constraint, constraint)
 	}
 	idx := slices.IndexFunc(next.Constraints, matches)
 	if idx >= 0 && next.Constraints[idx].Enabled == enabled && !slices.ContainsFunc(next.Constraints[idx+1:], matches) {
@@ -418,7 +415,7 @@ func (o *OverleashContext) AddOverrideConstraint(featureFlag string, enabled boo
 		next.Constraints = next.Constraints[:idx+1+len(tail)]
 	}
 
-	return o.persistConstraintOverrideLocked(featureFlag, &next)
+	return o.persistOverrideLocked(featureFlag, &next)
 }
 
 // DeleteOverrideConstraint removes the rules for the given constraint from a
@@ -434,7 +431,7 @@ func (o *OverleashContext) DeleteOverrideConstraint(featureFlag string, constrai
 	}
 
 	remaining := slices.DeleteFunc(slices.Clone(override.Constraints), func(existing OverrideConstraint) bool {
-		return existing.Constraint.Equal(constraint)
+		return sameOverrideConstraint(existing.Constraint, constraint)
 	})
 
 	if len(remaining) == len(override.Constraints) {
@@ -448,22 +445,43 @@ func (o *OverleashContext) DeleteOverrideConstraint(featureFlag string, constrai
 		next = &updated
 	}
 
-	if err := o.persistConstraintOverrideLocked(featureFlag, next); err != nil {
+	if err := o.persistOverrideLocked(featureFlag, next); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-// persistConstraintOverrideLocked saves the proposed change before publishing
-// it locally, so a failed write leaves the original rule available for retry.
-// A nil override removes the flag's entry. The caller must hold o.mu.
-func (o *OverleashContext) persistConstraintOverrideLocked(featureFlag string, override *Override) error {
+// sameOverrideConstraint reports whether two constraints describe the same
+// override rule. Every operator that uses Values treats them as a set, so
+// their order and repeats do not matter.
+func sameOverrideConstraint(a, b Constraint) bool {
+	a.Values = sortedUniqueValues(a.Values)
+	b.Values = sortedUniqueValues(b.Values)
+	return a.Equal(b)
+}
+
+func sortedUniqueValues(values []string) []string {
+	values = slices.Clone(values)
+	slices.Sort(values)
+	return slices.Compact(values)
+}
+
+// persistOverrideLocked saves the proposed change to one flag's override. A
+// nil override removes the flag's entry. The caller must hold o.mu.
+func (o *OverleashContext) persistOverrideLocked(featureFlag string, override *Override) error {
 	next := maps.Clone(o.overrides)
 	if override == nil {
 		delete(next, featureFlag)
 	} else {
 		next[featureFlag] = override
 	}
+	return o.persistOverridesLocked(next)
+}
+
+// persistOverridesLocked saves the proposed overrides before publishing them
+// locally, so a failed write leaves the current overrides in place for retry.
+// The caller must hold o.mu.
+func (o *OverleashContext) persistOverridesLocked(next map[string]*Override) error {
 	if err := o.writeOverrides(next); err != nil {
 		return err
 	}
@@ -473,26 +491,18 @@ func (o *OverleashContext) persistConstraintOverrideLocked(featureFlag string, o
 	return nil
 }
 
-func (o *OverleashContext) DeleteOverride(featureFlag string) {
+func (o *OverleashContext) DeleteOverride(featureFlag string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	delete(o.overrides, featureFlag)
-
-	o.compileFeatureFiles()
-	o.writeOverrides(o.overrides)
-	o.processOverleashStreaming()
+	return o.persistOverrideLocked(featureFlag, nil)
 }
 
-func (o *OverleashContext) DeleteAllOverride() {
+func (o *OverleashContext) DeleteAllOverride() error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	o.overrides = make(map[string]*Override)
-
-	o.compileFeatureFiles()
-	o.writeOverrides(o.overrides)
-	o.processOverleashStreaming()
+	return o.persistOverridesLocked(make(map[string]*Override))
 }
 
 func (o *OverleashContext) SetPaused(paused bool) {
@@ -749,6 +759,14 @@ func (o *OverleashContext) writeOverrides(overrides map[string]*Override) error 
 	}
 
 	err = o.store.Write("overrides.json", data)
+
+	var publishErr *storage.PublishError
+	if errors.As(err, &publishErr) {
+		// The overrides are stored, so apply them here as well. Other
+		// instances keep their current overrides until they next load them.
+		log.Warn(err.Error())
+		return nil
+	}
 
 	if err != nil {
 		log.Debug(err.Error())

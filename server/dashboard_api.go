@@ -13,7 +13,10 @@ import (
 func (c *Server) registerDashboardApi(s *http.ServeMux) {
 	s.HandleFunc("/", func(w http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodDelete {
-			c.Overleash.DeleteAllOverride()
+			if err := c.Overleash.DeleteAllOverride(); err != nil {
+				http.Error(w, "Failed to save override", http.StatusInternalServerError)
+				return
+			}
 		}
 
 		renderFeatures(w, request, c.Overleash)
@@ -92,7 +95,10 @@ func (c *Server) registerDashboardApi(s *http.ServeMux) {
 			return
 		}
 
-		c.Overleash.AddOverride(key, enabled == "true")
+		if err := c.Overleash.AddOverride(key, enabled == "true"); err != nil {
+			http.Error(w, "Failed to save override", http.StatusInternalServerError)
+			return
+		}
 
 		templ.Handler(feature(flag, c.Overleash, false)).ServeHTTP(w, request)
 	})
@@ -107,7 +113,10 @@ func (c *Server) registerDashboardApi(s *http.ServeMux) {
 			return
 		}
 
-		c.Overleash.DeleteOverride(key)
+		if err := c.Overleash.DeleteOverride(key); err != nil {
+			http.Error(w, "Failed to save override", http.StatusInternalServerError)
+			return
+		}
 
 		templ.Handler(feature(flag, c.Overleash, false)).ServeHTTP(w, request)
 	})
