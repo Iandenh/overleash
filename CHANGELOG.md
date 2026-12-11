@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.2.0](https://github.com/Iandenh/overleash/compare/v1.1.5...v1.2.0) (2026-12-10)
+
+
+### Features
+
+* add PUT endpoint for constraint overrides ([275ad1f](https://github.com/Iandenh/overleash/commit/275ad1f412e662634f2cc1647bd543ef678d7974))
+* remove a single constraint override rule ([f2d05a4](https://github.com/Iandenh/overleash/commit/f2d05a4f2e7356e520468cfd118b67be2b5eb4ef))
+* remove a single constraint override rule ([ed50d3b](https://github.com/Iandenh/overleash/commit/ed50d3bff31ebad80130eee542b4426bc6a9a3de))
+
+
+### Bug Fixes
+
+* compare constraint values by content in equality check ([f8e7739](https://github.com/Iandenh/overleash/commit/f8e7739450edca14b27a19c55578a508da2f4e1b))
+* compare constraint values by content in equality check ([bf4b052](https://github.com/Iandenh/overleash/commit/bf4b052c4663071455d39c3fd6ae6f34e46a2da8))
+* make constraint override updates retryable ([292ee3a](https://github.com/Iandenh/overleash/commit/292ee3a8632b8ee09ed20653af82c7670c29447e))
+* save every override before applying it ([7bab7c4](https://github.com/Iandenh/overleash/commit/7bab7c436a4115d72de3c4359e7141918380b7ca))
+
 ## [1.1.5](https://github.com/Iandenh/overleash/compare/v1.1.4...v1.1.5) (2026-12-06)
 
 
