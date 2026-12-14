@@ -645,8 +645,11 @@ func (fe *FeatureEnvironment) featureFileWithOverwrites(o *OverleashContext) Fea
 		for idx, flag := range featureFile.Features {
 			if flag.Name == override.FeatureFlag {
 				if override.Enabled {
-					featureFile.Features[idx].Strategies = mapOverrideToStrategies(override, featureFile.Features[idx])
-					featureFile.Features[idx].Enabled = true
+					strategies := mapOverrideToStrategies(override, featureFile.Features[idx])
+					featureFile.Features[idx].Strategies = strategies
+					// An enabled flag without strategies is on for everyone, so
+					// a constraint override that leaves none must disable it.
+					featureFile.Features[idx].Enabled = len(strategies) > 0
 				} else {
 					featureFile.Features[idx].Enabled = false
 				}
@@ -666,7 +669,11 @@ func mapOverrideToStrategies(override *Override, feature Feature) []Strategy {
 
 	var strategies []Strategy
 
-	if feature.Enabled {
+	if feature.Enabled && len(feature.Strategies) == 0 {
+		// Upstream serves this flag to everyone; spell that out as a strategy
+		// so disabled rules have something to constrain.
+		strategies = []Strategy{forceEnable}
+	} else if feature.Enabled {
 		strategies = make([]Strategy, len(feature.Strategies))
 		copy(strategies, feature.Strategies)
 	} else {
