@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1](https://github.com/Iandenh/overleash/compare/v1.2.0...v1.2.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* keep a flag off when a constraint override leaves it no strategies ([0fc2ff1](https://github.com/Iandenh/overleash/commit/0fc2ff19db1ec443b1d75ba3450f90b2b89c1e1f))
+* keep a flag off when a constraint override leaves it no strategies ([0f9d45c](https://github.com/Iandenh/overleash/commit/0f9d45c74d19137cdb43d4830c66c9d1b7e303c7)), closes [#196](https://github.com/Iandenh/overleash/issues/196)
+
 ## [1.2.0](https://github.com/Iandenh/overleash/compare/v1.1.5...v1.2.0) (2026-12-10)
 
 
