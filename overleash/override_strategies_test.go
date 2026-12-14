@@ -77,3 +77,14 @@ func TestDisabledRuleOnEnabledFlagDoesNotChangeUpstreamStrategy(t *testing.T) {
 		t.Errorf("expected the upstream strategy to be left unchanged, got %+v", upstream.Strategies[0].Constraints)
 	}
 }
+
+func TestEnabledRuleOnEnabledFlagWithoutStrategiesKeepsItOnForEveryone(t *testing.T) {
+	f := compiledFeature(t,
+		Feature{Name: "f", Enabled: true, Strategies: []Strategy{}},
+		rule(true, "3"),
+	)
+
+	if !f.Enabled || len(f.Strategies) != 2 || len(f.Strategies[0].Constraints) != 0 {
+		t.Errorf("expected an unconstrained strategy next to the rule's, got enabled=%t strategies=%+v", f.Enabled, f.Strategies)
+	}
+}
