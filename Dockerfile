@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM rust:1.100 AS rust-build-stage
+FROM --platform=$BUILDPLATFORM rust:1.101 AS rust-build-stage
 WORKDIR /frontendengine
 ARG TARGETPLATFORM
 
